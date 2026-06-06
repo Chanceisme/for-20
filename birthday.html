@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>生日快乐</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background:#0d0d1a;
+  display:flex; align-items:center; justify-content:center;
+  min-height:100vh; overflow:hidden;
+  font-family:'Courier New',monospace;
+  -webkit-tap-highlight-color:transparent;
+  user-select:none;
+}
+#scene {
+  position:relative; width:360px; height:640px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  overflow:hidden; cursor:pointer;
+}
+.star {
+  position:absolute; background:#fff;
+  animation:twinkle 1.5s infinite alternate;
+}
+@keyframes twinkle { from{opacity:.15} to{opacity:1} }
+
+#title {
+  position:absolute; top:32px;
+  color:#ff6eb4; font-size:11px; letter-spacing:2px;
+  text-shadow:0 0 10px #ff6eb4,0 0 20px #b97fff;
+  text-align:center; width:100%;
+  animation:glow 2s infinite alternate;
+}
+@keyframes glow {
+  from{text-shadow:0 0 8px #ff6eb4}
+  to{text-shadow:0 0 20px #ff6eb4,0 0 40px #b97fff}
+}
+
+canvas { image-rendering:pixelated; display:block; }
+
+#hint {
+  position:absolute; bottom:55px;
+  color:#ff6eb4; font-size:9px; text-align:center;
+  animation:blink 1s infinite;
+  pointer-events:none;
+}
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+.particle {
+  position:absolute; pointer-events:none;
+  animation:pop 1.8s ease-out forwards;
+}
+@keyframes pop {
+  0%{transform:translate(0,0) scale(1);opacity:1}
+  100%{transform:translate(var(--dx),var(--dy)) scale(0);opacity:0}
+}
+.confetti {
+  position:absolute; pointer-events:none;
+  animation:fall var(--dur) ease-in forwards;
+}
+@keyframes fall {
+  0%{transform:translateY(-10px) rotate(0deg);opacity:1}
+  100%{transform:translateY(680px) rotate(540deg);opacity:.2}
+}
+#flash {
+  position:absolute; inset:0; background:#fff; opacity:0;
+  pointer-events:none; z-index:50; transition:opacity .08s;
+}
+#scanlines {
+  position:absolute; inset:0; pointer-events:none; z-index:40;
+  background:repeating-linear-gradient(to bottom,transparent 0,transparent 3px,rgba(0,0,0,.06) 3px,rgba(0,0,0,.06) 4px);
+}
+
+/* Scene 3 wish text */
+#wish {
+  display:none; flex-direction:column; align-items:center; gap:24px;
+  animation:popIn .5s ease-out;
+}
+@keyframes popIn {
+  from{transform:scale(.3);opacity:0}
+  to{transform:scale(1);opacity:1}
+}
+#wish-text {
+  color:#ffe066; font-size:13px; text-align:center; line-height:2.2;
+  text-shadow:0 0 12px #ffe066,0 0 24px #ff6eb4;
+  padding:0 24px;
+}
+</style>
+</head>
+<body>
+<div id="scene">
+  <div id="scanlines"></div>
+  <div id="flash"></div>
+  <div id="title">✨ BIRTHDAY ✨</div>
+
+  <canvas id="cv1"></canvas>
+  <canvas id="cv2" style="display:none"></canvas>
+
+  <div id="wish">
+    <canvas id="cv3" width="320" height="150"></canvas>
+    <div id="wish-text">亲爱的小方🎂<br>20岁生日快乐<br><br>见证一个女孩子<br>从12到20岁的感觉很奇妙<br><br>很高兴你现在<br>长成了一个很好的大人<br><br>祝你的20岁<br>充满幸福，笑容和好运✨</div>
+  </div>
+
+  <div id="hint">点击屏幕继续 ▼</div>
+</div>
+
+<script>
+// ── helpers ──────────────────────────────────────────
+const $ = id => document.getElementById(id);
+let phase = 0;
+
+// Draw pixel grid onto a canvas element
+function drawGrid(canvas, grid, ps) {
+  const rows = grid.length, cols = grid[0].length;
+  canvas.width  = cols * ps;
+  canvas.height = rows * ps;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const col = grid[r][c];
+      if (col) { ctx.fillStyle = col; ctx.fillRect(c*ps, r*ps, ps, ps); }
+    }
+  }
+}
+
+// ── Color shorthand ──────────────────────────────────
+const T = null;          // transparent
+const PK = '#ff6eb4';   // pink
+const YL = '#ffe066';   // yellow
+const PU = '#b97fff';   // purple
+const CY = '#66eeff';   // cyan
+const RD = '#ff4466';   // red
+const SK = '#ffd6a5';   // skin
+const HA = '#3d1a00';   // hair
+const LB = '#e8c88e';   // light brown
+const DB = '#c8a46e';   // dark brown
+const IC = '#ff88aa';   // icing
+const BL = '#88ccff';   // blue deco
+const OR = '#ff9966';   // orange (candle)
+const FL = '#fff7aa';   // flame
+const VT = '#b97fff';   // violet
+
+// ── SCENE 1: Cake ────────────────────────────────────
+const cake = [
+//  candles row 1
+  [T,T,T,T,T,OR,T,T,OR,T,T,OR,T,T,OR,T,T,OR,T,T,OR,T,T,T,T],
+  [T,T,T,T,T,FL,T,T,FL,T,T,FL,T,T,FL,T,T,FL,T,T,FL,T,T,T,T],
+  [T,T,T,T,T,OR,T,T,OR,T,T,OR,T,T,OR,T,T,OR,T,T,OR,T,T,T,T],
+// top tier
+  [T,T,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,T,T],
+  [T,PK,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,PK,T],
+  [T,PK,IC,BL,T,BL,T,BL,T,BL,T,BL,T,BL,T,BL,T,BL,T,BL,T,BL,IC,PK,T],
+  [T,PK,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,PK,T],
+  [T,PK,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,PK,T],
+  [T,PK,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,PK,T],
+// seam
+  [PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK],
+// bottom tier
+  [PK,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,IC,PK],
+  [PK,IC,BL,T,BL,T,BL,T,BL,T,BL,T,BL,T,BL,T,BL,T,BL,T,BL,T,IC,PK],
+  [PK,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,PK],
+  [PK,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,PK],
+  [PK,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,PK],
+  [PK,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,PK],
+  [PK,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,LB,PK],
+  [PK,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,DB,PK],
+  [PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK,PK],
+// plate
+  [T,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,T],
+  [T,RD,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,RD,T],
+  [T,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,T],
+];
+
+// ── SCENE 2: Girl with birthday hat ─────────────────
+const girl = [
+// hat tip
+  [T,T,T,T,T,T,T,T,RD,T,T,T,T,T,T,T,T],
+  [T,T,T,T,T,T,T,RD,YL,RD,T,T,T,T,T,T,T],
+  [T,T,T,T,T,T,RD,YL,PU,YL,RD,T,T,T,T,T,T],
+  [T,T,T,T,T,RD,YL,YL,YL,YL,YL,RD,T,T,T,T,T],
+  [T,T,T,T,RD,YL,PU,YL,YL,YL,PU,YL,RD,T,T,T,T],
+  [T,T,T,RD,YL,YL,YL,YL,YL,YL,YL,YL,YL,RD,T,T,T],
+  [T,T,T,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,RD,T,T,T],
+// head + hair
+  [T,T,T,HA,HA,HA,HA,HA,HA,HA,HA,HA,HA,HA,T,T,T],
+  [T,T,HA,SK,SK,SK,SK,SK,SK,SK,SK,SK,SK,SK,HA,T,T],
+  [T,T,HA,SK,SK,SK,SK,SK,SK,SK,SK,SK,SK,SK,HA,T,T],
+// eyes
+  [T,T,HA,SK,'#222',SK,SK,SK,SK,SK,SK,'#222',SK,SK,HA,T,T],
+  [T,T,HA,SK,SK,SK,SK,SK,SK,SK,SK,SK,SK,SK,HA,T,T],
+// cheeks + mouth
+  [T,T,HA,SK,SK,PK,SK,SK,SK,SK,PK,SK,SK,SK,HA,T,T],
+  [T,T,HA,SK,SK,SK,PK,PK,PK,PK,SK,SK,SK,SK,HA,T,T],
+  [T,T,T,HA,SK,SK,SK,SK,SK,SK,SK,SK,SK,HA,T,T,T],
+  [T,T,T,HA,HA,HA,HA,HA,HA,HA,HA,HA,HA,HA,T,T,T],
+// body
+  [T,T,PK,PK,PK,PK,VT,VT,VT,VT,VT,PK,PK,PK,PK,T,T],
+  [T,PK,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,PK,T],
+  [T,PK,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,PK,T],
+  [T,PK,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,VT,PK,T],
+  [T,T,PK,SK,SK,PK,T,T,T,T,T,PK,SK,SK,PK,T,T],
+// legs
+  [T,T,T,SK,SK,T,T,T,T,T,T,T,SK,SK,T,T,T],
+  [T,T,T,SK,SK,T,T,T,T,T,T,T,SK,SK,T,T,T],
+  [T,T,T,PK,SK,PK,T,T,T,T,T,PK,SK,PK,T,T,T],
+  [T,T,T,T,PK,PK,T,T,T,T,T,PK,PK,T,T,T,T],
+// star / sparkle
+  [T,T,T,T,T,T,YL,YL,T,YL,YL,T,T,T,T,T,T],
+  [T,T,T,T,T,T,T,YL,YL,YL,T,T,T,T,T,T,T],
+  [T,T,T,T,T,T,YL,YL,T,YL,YL,T,T,T,T,T,T],
+];
+
+// ── SCENE 3: Pixel "20" ──────────────────────────────
+function draw20(canvas) {
+  const ps = 13;
+  // digit patterns: 0=transparent, 1=filled
+  const two = [
+    [1,1,1,1,1,1,1,1],
+    [1,1,1,1,1,1,1,1],
+    [0,0,0,0,0,0,1,1],
+    [0,0,0,0,0,1,1,0],
+    [0,0,0,0,1,1,0,0],
+    [0,0,0,1,1,0,0,0],
+    [0,0,1,1,0,0,0,0],
+    [0,1,1,0,0,0,0,0],
+    [1,1,0,0,0,0,0,0],
+    [1,1,1,1,1,1,1,1],
+    [1,1,1,1,1,1,1,1],
+  ];
+  const zero = [
+    [0,1,1,1,1,1,1,0],
+    [1,1,0,0,0,0,1,1],
+    [1,1,0,0,0,0,1,1],
+    [1,1,0,0,0,0,1,1],
+    [1,1,0,0,0,0,1,1],
+    [1,1,0,0,0,0,1,1],
+    [1,1,0,0,0,0,1,1],
+    [1,1,0,0,0,0,1,1],
+    [1,1,1,1,1,1,1,1],
+    [0,1,1,1,1,1,1,0],
+  ];
+  const rainbowCols = ['#ffe066','#ff6eb4','#b97fff','#66eeff','#ff4466','#7fff99'];
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  function drawD(grid, ox) {
+    for (let r=0;r<grid.length;r++) {
+      for (let c=0;c<grid[r].length;c++) {
+        if (grid[r][c]) {
+          ctx.fillStyle = rainbowCols[(r+c)%rainbowCols.length];
+          ctx.fillRect(ox+c*ps, r*ps+10, ps-1, ps-1);
+        }
+      }
+    }
+  }
+  drawD(two, 20);
+  drawD(zero, 20 + 8*ps + 16);
+}
+
+// ── Stars background ─────────────────────────────────
+(function makeStars(){
+  const scene = $('scene');
+  for(let i=0;i<28;i++){
+    const s=document.createElement('div');
+    s.className='star';
+    const sz=Math.random()<.4?3:2;
+    s.style.cssText=`width:${sz}px;height:${sz}px;left:${Math.random()*360}px;top:${Math.random()*640}px;animation-delay:${(Math.random()*2).toFixed(2)}s;border-radius:50%`;
+    scene.appendChild(s);
+  }
+})();
+
+// ── Bounce animation for cake ─────────────────────────
+const st=document.createElement('style');
+st.textContent='@keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}';
+document.head.appendChild(st);
+
+// ── Init scene 1 ─────────────────────────────────────
+const cv1=$('cv1');
+drawGrid(cv1, cake, 12);
+cv1.style.animation='bounce 2s ease-in-out infinite';
+
+// ── Burst particles ───────────────────────────────────
+function burst(x,y){
+  const scene=$('scene');
+  const cols=['#ffe066','#ff6eb4','#b97fff','#66eeff','#ff4466','#7fff99'];
+  for(let i=0;i<14;i++){
+    const p=document.createElement('div');
+    p.className='particle';
+    const angle=Math.random()*Math.PI*2;
+    const dist=40+Math.random()*60;
+    p.style.cssText=`width:7px;height:7px;background:${cols[i%cols.length]};left:${x}px;top:${y}px;--dx:${(Math.cos(angle)*dist).toFixed(1)}px;--dy:${(Math.sin(angle)*dist).toFixed(1)}px;animation-delay:${(Math.random()*.15).toFixed(2)}s;border-radius:1px`;
+    scene.appendChild(p);
+    setTimeout(()=>p.remove(),2000);
+  }
+}
+
+// ── Confetti ──────────────────────────────────────────
+function confetti(){
+  const scene=$('scene');
+  const cols=['#ffe066','#ff6eb4','#b97fff','#66eeff','#ff4466','#7fff99','#ff9966'];
+  for(let i=0;i<45;i++){
+    const c=document.createElement('div');
+    c.className='confetti';
+    const dur=(1.8+Math.random()*1.2).toFixed(2);
+    c.style.cssText=`width:8px;height:8px;background:${cols[i%cols.length]};left:${Math.random()*360}px;top:0;--dur:${dur}s;animation-delay:${(Math.random()*1.2).toFixed(2)}s;border-radius:${Math.random()<.5?'50%':'2px'}`;
+    scene.appendChild(c);
+    setTimeout(()=>c.remove(),4000);
+  }
+}
+
+// ── Flash ─────────────────────────────────────────────
+function flash(){
+  const f=$('flash');
+  f.style.opacity='.6';
+  setTimeout(()=>f.style.opacity='0',120);
+}
+
+// ── Main click / tap handler ──────────────────────────
+$('scene').addEventListener('click', function(e){
+  const rect=this.getBoundingClientRect();
+  burst(e.clientX-rect.left, e.clientY-rect.top);
+  flash();
+  phase++;
+
+  if(phase===1){
+    // → Girl
+    $('cv1').style.display='none';
+    $('title').textContent='✨ MAKE A WISH ✨';
+    const cv2=$('cv2');
+    cv2.style.display='block';
+    drawGrid(cv2, girl, 13);
+    cv2.style.animation='popIn .4s ease-out';
+    confetti();
+  } else if(phase===2){
+    // → 20
+    $('cv2').style.display='none';
+    $('title').textContent='🎂 HAPPY BIRTHDAY 🎂';
+    $('hint').style.display='none';
+    const w=$('wish');
+    w.style.display='flex';
+    const cv3=$('cv3');
+    draw20(cv3);
+    confetti(); confetti();
+  } else {
+    confetti();
+  }
+});
+
+// touch passthrough fix for WeChat
+document.addEventListener('touchend', function(){}, {passive:true});
+</script>
+</body>
+</html>
